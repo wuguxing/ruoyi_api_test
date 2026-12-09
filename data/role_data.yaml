@@ -1,0 +1,83 @@
+add_role_cases:
+  - name: 新增角色-正向正常场景
+    request:
+      roleName: "测试角色"
+      roleKey: "test:role"
+      roleSort: 10
+      dataScope: "1"
+      menuCheckStrictly: true
+      deptCheckStrictly: true
+      status: "0"
+      menuIds: [1, 100, 101, 1000]
+      remark: "接口测试新增角色"
+    expected:
+      code: 200
+      msg: "操作成功"
+
+  # 反向场景：@NotBlank 校验（校验文案来自 SysRole 实体注解，GlobalExceptionHandler 返回 code 500）
+  - name: 新增角色-反向-roleName为空
+    request:
+      roleName: ""
+      roleKey: "test:blankname"
+      roleSort: 10
+      dataScope: "1"
+      status: "0"
+      menuIds: [1]
+    expected:
+      code: 500
+      msg: "角色名称不能为空"
+
+  - name: 新增角色-反向-roleKey为空
+    request:
+      roleName: "测试角色key为空"
+      roleKey: ""
+      roleSort: 10
+      dataScope: "1"
+      status: "0"
+      menuIds: [1]
+    expected:
+      code: 500
+      msg: "权限字符不能为空"
+
+  # 反向场景：roleKey 唯一性校验（文案来自 SysRoleController 第100行，依赖正向用例先创建 test:role）
+  - name: 新增角色-反向-roleKey重复
+    request:
+      roleName: "测试角色重复权限"
+      roleKey: "test:role"
+      roleSort: 10
+      dataScope: "1"
+      status: "0"
+      menuIds: [1]
+    expected:
+      code: 500
+      msg: "新增角色'测试角色重复权限'失败，角色权限已存在"
+
+list_role_cases:
+  - name: 角色列表-正向正常场景
+    request:
+      pageNum: 1
+      pageSize: 10
+    expected:
+      code: 200
+      msg: "查询成功"
+
+  # 筛选场景：依赖正向新增用例先创建"测试角色"（同链路顺序执行时生效）
+  - name: 角色列表-roleName筛选
+    request:
+      pageNum: 1
+      pageSize: 10
+      roleName: "测试角色"
+    expected:
+      code: 200
+      msg: "查询成功"
+
+  # 边界场景：筛选无匹配——expected.total 声明精确值，用例代码里会做精确断言
+  - name: 角色列表-筛选无匹配结果
+    request:
+      pageNum: 1
+      pageSize: 10
+      roleName: "不存在的角色xyz"
+    expected:
+      code: 200
+      msg: "查询成功"
+      total: 0

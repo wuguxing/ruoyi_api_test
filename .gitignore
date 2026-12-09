@@ -1,0 +1,15 @@
+# 虚拟环境：每个人按 requirements.txt 自建
+venv/
+
+# 含明文密码的环境配置
+config/config.yaml
+
+# 运行产物
+logs/
+report/
+.pytest_cache/
+__pycache__/
+*.pyc
+
+# 个人编辑器配置
+.vscode/

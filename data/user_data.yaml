@@ -1,0 +1,134 @@
+add_user_cases:
+  - name: 新增用户-正向正常场景
+    request:
+      userName: "test001"
+      nickName: "测试用户"
+      password: "123456"
+      email: "test@123.com"
+      phonenumber: "13800138000"
+      sex: "1"
+      status: "0"
+      deptId: 2
+      roleIds: [2]
+      postIds: [4]
+    expected:
+      code: 200
+      msg: "操作成功"
+  
+  - name: 新增用户-反向异常场景-用户账号为空
+    request:
+      userName: ""
+      nickName: "测试用户"
+      password: "123456"
+      email: "test@123.com"
+      phonenumber: "13800138000"
+      sex: "1"
+      status: "0"
+      deptId: 2
+      roleIds: [2]
+      postIds: [4]
+    expected:
+      code: 500
+      msg: "用户账号不能为空"
+  
+
+list_user_cases:
+  - name: 用户列表-正向正常场景
+    request:
+      pageNum: 1
+      pageSize: 10
+    expected:
+        code: 200
+        msg: "查询成功"
+
+change_user_cases:
+  - name: 修改用户-正向正常场景
+    request:
+      userId: 0   # 占位！代码运行时动态替换
+      userName: "test001"
+      nickName: "测试用户cjj"
+      deptId: 2
+      roleIds: [2]
+      postIds: [4]
+      email: "test@qq.com"
+      phonenumber: "13800138000"
+      sex: "1"
+      status: "0"
+      remark: "修改备注"
+    expected:
+      code: 200
+      msg: "操作成功"
+
+delete_user_cases:
+  - name: 删除用户-正向正常场景
+    request:
+      userId: 0
+    expected:
+      code: 200
+      msg: "操作成功"
+
+resetPwd_user_cases:
+  - name: 修改密码-正向正常场景
+    request:
+      userId: 0
+      password: "Abc@123456"   # 必须不同于初始密码123456，否则"旧密码失效"断言失去证明力
+    expected:
+      code: 200
+      msg: "操作成功"
+      old_password_invalid: true   # 声明：本用例追加"新密码可登录+旧密码失效"业务级校验
+
+  - name: 修改密码-反向-不允许操作超级管理员
+    request:
+      userId: 1
+      password: "Abc@123456"
+    expected:
+      code: 500
+      msg: "不允许操作超级管理员用户"
+
+  - name: 修改密码-反向-用户ID不存在
+    request:
+      userId: 99999
+      password: "Abc@123456"
+    expected:
+      code: 500
+      msg: "操作失败"
+
+  # 已知缺陷探测：resetPwd 未校验空密码，空字符串被BCrypt编码后正常入库（实测确认）
+  # 断言200是记录缺陷现状——后端修复返回500时本用例会失败，提醒更新为正向断言
+  - name: 修改密码-探测-空密码也能修改成功（已知缺陷）
+    request:
+      userId: 0
+      password: ""
+    expected:
+      code: 200
+      msg: "操作成功"
+
+getUser_user_cases:
+  # 正向组：链式用户（占位符0）验证回显，admin 验证固定记录身份
+  - name: 查询用户-正向正常场景
+    request:
+      userId: 0
+    expected:
+      code: 200
+      msg: "操作成功"
+
+  - name: 查询用户-正向-查询超级管理员
+    request:
+      userId: 1
+    expected:
+      code: 200
+
+  # 反向组：不存在的ID、类型非法
+  - name: 查询用户-反向-用户ID不存在
+    request:
+      userId: 99999
+    expected:
+      code: 500
+
+  - name: 查询用户-反向-userId类型非法
+    request:
+      userId: "abc"
+    expected:
+      code: 500
+      msg: "请求参数类型不匹配，参数[userId]要求类型为：'java.lang.Long'，但输入值为：'abc'"
+
