@@ -1,0 +1,88 @@
+add_user_cases:
+  - name: 新增用户-正向正常场景
+    request:
+      userName: "test001"
+      nickName: "测试用户"
+      password: "123456"
+      email: "test@123.com"
+      phonenumber: "13800138000"
+      sex: "1"
+      status: "0"
+      deptId: 2
+      roleIds: [2]
+      postIds: [4]
+    expected:
+      code: 200
+      msg: "操作成功"
+  
+  - name: 新增用户-反向异常场景-用户账号为空
+    request:
+      userName: ""
+      nickName: "测试用户"
+      password: "123456"
+      email: "test@123.com"
+      phonenumber: "13800138000"
+      sex: "1"
+      status: "0"
+      deptId: 2
+      roleIds: [2]
+      postIds: [4]
+    expected:
+      code: 500
+      msg: "用户账号不能为空"
+  
+
+list_user_cases:
+  - name: 用户列表-正向正常场景
+    request:
+      pageNum: 1
+      pageSize: 10
+    expected:
+        code: 200
+        msg: "查询成功"
+
+change_user_cases:
+  - name: 修改用户-正向正常场景
+    request:
+      userId: 0   # 占位！代码运行时动态替换
+      userName: "test001"
+      nickName: "测试用户cjj"
+      deptId: 2
+      roleIds: [2]
+      postIds: [4]
+      email: "test@qq.com"
+      phonenumber: "13800138000"
+      sex: "1"
+      status: "0"
+      remark: "修改备注"
+    expected:
+      code: 200
+      msg: "操作成功"
+
+delete_user_cases:
+  - name: 删除用户-正向正常场景
+    request:
+      userId: 0
+    expected:
+      code: 200
+      msg: "操作成功"
+
+resetPwd_user_cases:
+  - name: 修改密码-正向正常场景
+    request:
+      userId: 0
+      password: "123456"
+    expected:
+      code: 200
+      msg: "操作成功"
+
+getUser_user_cases:
+  - name: 查询用户-正向正常场景
+    request:
+      userId: 0
+    expected:
+      code: 200
+      msg: "操作成功"
+
+
+
