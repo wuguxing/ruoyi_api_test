@@ -175,4 +175,4 @@ class TestUser:
             # 校验4（数据层）：用户删除后，角色关联表 sys_user_role 应同步清理
             links = db.query_all("SELECT role_id FROM sys_user_role WHERE user_id=%s", (user_id,))
             assert len(links) == 0, f"用户删除后角色关联未清理，剩余{len(links)}条：{links}"
-#cjj
+#cjj是gay
