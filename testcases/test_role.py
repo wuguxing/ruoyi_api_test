@@ -1,3 +1,9 @@
+"""
+testcases/test_role.py —— 角色管理模块（链式模式）
+新增（含 sys_role_menu 关联落库校验）与列表（分页/筛选/total口径比对）。
+上下文沿用链式模式：add_role_id 存入 test_context，供修改/删除用例（待补充）使用。
+"""
+
 import pytest
 import allure
 
@@ -43,7 +49,7 @@ class TestRole:
             assert new_role.get("dataScope") == case["request"]["dataScope"], "数据权限回显不一致"
             assert new_role.get("status") == case["request"]["status"], "状态回显不一致"
 
-            # 数据层校验1：sys_role 主表——核对提交字段全部真实落库
+            # 数据层：sys_role 主表落库核对
             row = db.query_one(
                 "SELECT role_name, role_key, role_sort, data_scope, status "
                 "FROM sys_role WHERE role_id=%s", (role_id,))
@@ -54,8 +60,7 @@ class TestRole:
             assert row["data_scope"] == case["request"]["dataScope"], f"dataScope落库不一致：{row['data_scope']}"
             assert row["status"] == case["request"]["status"], f"status落库不一致：{row['status']}"
 
-            # 数据层校验2：sys_role_menu 关联表——角色模块区别于用户模块的核心校验点
-            # 提交的menuIds数组，后端会逐条写入角色-菜单关联表；这是详情接口回显验证不了的铁证
+            # 数据层：sys_role_menu 关联表——menuIds数组展开落库的唯一直接证据（接口回显验证不了）
             menu_rows = db.query_all(
                 "SELECT menu_id FROM sys_role_menu WHERE role_id=%s", (role_id,))
             db_menu_ids = sorted(r["menu_id"] for r in menu_rows)
@@ -79,26 +84,25 @@ class TestRole:
             assert total is not None, "返回数据缺少total字段"
             assert isinstance(rows, list), "rows格式错误，不是列表"
 
-            # 用例级可选断言：expected里写了total就精确比对（用于筛选无匹配等可预测场景）
+            # expected里声明total时做精确比对（筛选无匹配等可预测场景）
             if "total" in case["expected"]:
                 assert total == case["expected"]["total"], \
                     f"total不符，期望{case['expected']['total']}，实际{total}"
 
-            # 分页裁剪校验：第1页返回条数 = min(总数, 页大小)，精确断言比 <= 强
+            # 分页裁剪：第1页条数 = min(total, pageSize)
             page_size = case["request"].get("pageSize")
             if page_size is not None:
                 assert len(rows) == min(total, page_size), \
                     f"分页条数不符，期望{min(total, page_size)}条，实际{len(rows)}条"
 
-            # 筛选生效校验：带roleName条件时，每一行都必须匹配（后端是LIKE模糊匹配）
+            # 筛选生效：每行必须匹配（后端LIKE语义）
             filter_name = case["request"].get("roleName")
             if filter_name:
                 for row in rows:
                     assert filter_name in (row.get("roleName") or ""), \
                         f"筛选失效：返回了不含[{filter_name}]的角色[{row.get('roleName')}]"
 
-            # 数据层校验（仅无条件分页时做）：接口total vs 库中真实角色数
-            # 口径说明：RuoYi角色列表返回含admin/common等全部角色，接口与COUNT(*)口径一致
+            # 数据层：接口total与库中COUNT(*)比对（口径：列表返回含admin/common的全部角色）
             if not filter_name and "status" not in case["request"]:
                 db_count = db.query_one("SELECT COUNT(*) AS cnt FROM sys_role")["cnt"]
                 assert total == db_count, \

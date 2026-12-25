@@ -1,3 +1,10 @@
+"""
+testcases/test_user.py —— 用户管理模块（链式模式）
+新增→列表→详情→修改→改密→删除 共用 test_context 上下文，需顺序执行。
+YAML占位符约定：userId=0 运行时注入链式用户ID；非0为用例自带目标（反向用例）。
+含已知缺陷探测用例：resetPwd 未校验空密码（详见该用例数据注释）。
+"""
+
 import pytest
 import allure
 

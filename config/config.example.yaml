@@ -1,0 +1,13 @@
+# 环境配置模板：复制为 config/config.yaml 并填入实际值（config.yaml 已被 .gitignore 排除，不会入库）
+base:
+  base_url: "http://127.0.0.1:8081"   # RuoYi后端地址
+  username: "admin"                    # 登录账号
+  password: "<your-password>"
+
+database:
+  host: "127.0.0.1"
+  port: 3306
+  user: "root"
+  password: "<your-password>"          # 落库校验专用，DbUtil只读
+  database: "ruoyi"
+  charset: "utf8mb4"
