@@ -1,4 +1,15 @@
+# ============================================================
+# 角色管理模块用例数据（供 testcases/test_role.py 使用）
+# 设计方法覆盖：等价类（有效1 / 无效4）+ 边界值6（角色名30/31、roleKey100/101、pageSize 1/0、
+#              pageNum 0）+ 反向固定ID5（操作超管×3 / 不存在ID×2）+ 缺陷探测4，共28条
+# 数据类型：String(roleName≤30 / roleKey≤100 / dataScope·status字符枚举 / remark无注解) +
+#          Long(roleId/roleSort无校验) + 数组(menuIds[]→sys_role_menu) + Boolean(menuCheckStrictly)
+# 占位符约定：roleId=0 运行时注入链式ID；expected.chain=true 才写上下文；
+#            其他正向用例（边界/探测）断言后自删除；roleKey重复用例依赖链式正向先创建
+# ============================================================
 add_role_cases:
+  # 链路主角色：chain:true 才会把 roleId 写入上下文供修改/状态切换/删除用例使用
+  # （新增接口还有其他正向用例——边界/探测——也会创建成功，但不得覆盖链式上下文）
   - name: 新增角色-正向正常场景
     request:
       roleName: "测试角色"
@@ -13,8 +24,104 @@ add_role_cases:
     expected:
       code: 200
       msg: "操作成功"
+      chain: true
 
-  # 反向场景：@NotBlank 校验（校验文案来自 SysRole 实体注解，GlobalExceptionHandler 返回 code 500）
+  # 【边界值】角色名长度上限（@Size(max=30)，有效边界值=30）
+  - name: 新增角色-边界-角色名30字符正好上限
+    request:
+      roleName: "测试角色aaaaaaaaaaaaaaaaaaaaaaaaaa"   # 4+26=30字符，上限值，应创建成功
+      roleKey: "test:boundary30"
+      roleSort: 20
+      dataScope: "1"
+      status: "0"
+      menuIds: []
+    expected:
+      code: 200
+      msg: "操作成功"
+
+  # 【边界值】角色名长度 31（无效边界值，+1溢出）
+  - name: 新增角色-边界-角色名31字符超上限
+    request:
+      roleName: "测试角色aaaaaaaaaaaaaaaaaaaaaaaaaaa"   # 4+27=31字符
+      roleKey: "test:boundary31"
+      roleSort: 20
+      dataScope: "1"
+      status: "0"
+      menuIds: []
+    expected:
+      code: 500
+      msg: "角色名称长度不能超过30个字符"
+
+  # 【等价类】角色名唯一性（无效类：占用系统已有角色名）
+  - name: 新增角色-反向-角色名与系统角色重复
+    request:
+      roleName: "普通角色"
+      roleKey: "test:dupname"
+      roleSort: 20
+      dataScope: "1"
+      status: "0"
+      menuIds: [1]
+    expected:
+      code: 500
+      msg: "新增角色'普通角色'失败，角色名称已存在"
+
+  # 【边界值】权限字符长度上限（@Size(max=100)，有效边界值=100）
+  - name: 新增角色-边界-权限字符100字符正好上限
+    request:
+      roleName: "测试角色key上限"
+      roleKey: "test:boundary100aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"  # 16+84=100字符
+      roleSort: 20
+      dataScope: "1"
+      status: "0"
+      menuIds: []
+    expected:
+      code: 200
+      msg: "操作成功"
+
+  # 【边界值】权限字符长度 101（无效边界值，+1溢出）
+  - name: 新增角色-边界-权限字符101字符超上限
+    request:
+      roleName: "测试角色key超限"
+      roleKey: "test:boundary101aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"  # 16+85=101字符
+      roleSort: 20
+      dataScope: "1"
+      status: "0"
+      menuIds: []
+    expected:
+      code: 500
+      msg: "权限字符长度不能超过100个字符"
+
+  # 【缺陷探测】roleSort 负数也能落库
+  # roleSort 无任何校验注解（仅前端限制），负数直接落库，排序语义混乱（实测确认）
+  - name: 新增角色-探测-负数显示顺序也能落库（已知缺陷）
+    request:
+      roleName: "测试角色探测负排序"
+      roleKey: "test:probesort"
+      roleSort: -5
+      dataScope: "1"
+      status: "0"
+      menuIds: []
+    expected:
+      code: 200
+      msg: "操作成功"
+
+  # 【缺陷探测】非法状态枚举值也能落库
+  # status 字典只有0(正常)/1(停用)，后端无枚举校验，"9"直接落库（实测确认）
+  - name: 新增角色-探测-非法状态值9也能落库（已知缺陷）
+    request:
+      roleName: "测试角色探测状态9"
+      roleKey: "test:probestatus9"
+      roleSort: 20
+      dataScope: "1"
+      status: "9"
+      menuIds: []
+    expected:
+      code: 200
+      msg: "操作成功"
+
+
+
+  # 【等价类-无效】@NotBlank 校验（文案来自 SysRole 实体注解，GlobalExceptionHandler 返回 code 500）
   - name: 新增角色-反向-roleName为空
     request:
       roleName: ""
@@ -39,7 +146,7 @@ add_role_cases:
       code: 500
       msg: "权限字符不能为空"
 
-  # 反向场景：roleKey 唯一性校验（文案来自 SysRoleController 第100行，依赖正向用例先创建 test:role）
+  # 【等价类-无效】roleKey 唯一性校验（文案来自 SysRoleController，依赖链式正向先创建 test:role）
   - name: 新增角色-反向-roleKey重复
     request:
       roleName: "测试角色重复权限"
@@ -51,6 +158,112 @@ add_role_cases:
     expected:
       code: 500
       msg: "新增角色'测试角色重复权限'失败，角色权限已存在"
+
+change_role_cases:
+  - name: 修改角色-正向正常场景
+    request:
+      roleId: 0   # 占位！代码运行时动态替换
+      roleName: "测试角色"
+      roleKey: "test:role"
+      roleSort: 11
+      dataScope: "2"
+      menuCheckStrictly: true
+      deptCheckStrictly: true
+      status: "0"
+      menuIds: [1, 100, 101]
+      remark: "接口测试修改后的角色"
+    expected:
+      code: 200
+      msg: "操作成功"
+
+  # 【等价类-无效】非法操作对象：checkRoleAllowed 在 edit 入口第一步就抛 ServiceException
+  - name: 修改角色-反向-不允许操作超级管理员
+    request:
+      roleId: 1
+      roleName: "超级管理员"
+      roleKey: "admin"
+      roleSort: 1
+      dataScope: "1"
+      menuIds: [1]
+    expected:
+      code: 500
+      msg: "不允许操作超级管理员角色"
+
+  # 【缺陷探测】SysRoleServiceImpl.updateRole 的返回值取 insertRoleMenu 的结果，
+  # 而 insertRoleMenu 在 menuIds 为空时恒返回 1——主表更新影响行数被忽略，
+  # 修改不存在的 roleId 也会返回"操作成功"（代码走读确认，用例运行实测复核）。
+  # 断言200记录缺陷现状——后端修复返回500时本用例会失败，提醒更新为反向断言
+  - name: 修改角色-探测-不存在的roleId也修改成功（已知缺陷）
+    request:
+      roleId: 99999
+      roleName: "不存在角色xyz"
+      roleKey: "test:notexist"
+      roleSort: 99
+      dataScope: "1"
+      status: "0"
+      menuIds: []
+    expected:
+      code: 200
+      msg: "操作成功"
+
+changeStatus_role_cases:
+  # 【等价类-有效】停用→启用 状态闭环（两条都注入链式角色ID）
+  - name: 状态切换-正向-停用角色
+    request:
+      roleId: 0   # 占位！代码运行时动态替换
+      status: "1"
+    expected:
+      code: 200
+      msg: "操作成功"
+
+  - name: 状态切换-正向-重新启用角色
+    request:
+      roleId: 0   # 占位！代码运行时动态替换
+      status: "0"
+    expected:
+      code: 200
+      msg: "操作成功"
+
+  # 【等价类-无效】checkRoleAllowed 拦截 + 不存在的ID
+  - name: 状态切换-反向-不允许操作超级管理员
+    request:
+      roleId: 1
+      status: "1"
+    expected:
+      code: 500
+      msg: "不允许操作超级管理员角色"
+
+  - name: 状态切换-反向-角色ID不存在
+    request:
+      roleId: 99999
+      status: "1"
+    expected:
+      code: 500
+      msg: "操作失败"
+
+delete_role_cases:
+  # 反向组用固定ID，与链式上下文无关、与顺序无关
+  - name: 删除角色-反向-不允许操作超级管理员
+    request:
+      roleId: 1
+    expected:
+      code: 500
+      msg: "不允许操作超级管理员角色"
+
+  - name: 删除角色-反向-角色ID不存在
+    request:
+      roleId: 99999
+    expected:
+      code: 500
+      msg: "操作失败"
+
+  # 【等价类-有效】放数据组最后：删除链式角色后其ID即失效
+  - name: 删除角色-正向正常场景（链路终点）
+    request:
+      roleId: 0   # 占位！代码运行时动态替换
+    expected:
+      code: 200
+      msg: "操作成功"
 
 list_role_cases:
   - name: 角色列表-正向正常场景
@@ -71,7 +284,7 @@ list_role_cases:
       code: 200
       msg: "查询成功"
 
-  # 边界场景：筛选无匹配——expected.total 声明精确值，用例代码里会做精确断言
+  # 【边界值】筛选无匹配——expected.total 声明精确值，用例代码里会做精确断言
   - name: 角色列表-筛选无匹配结果
     request:
       pageNum: 1
@@ -81,3 +294,43 @@ list_role_cases:
       code: 200
       msg: "查询成功"
       total: 0
+
+  # 【边界值】pageSize=1（页大小下界，只返回1条）
+  - name: 角色列表-边界-每页1条
+    request:
+      pageNum: 1
+      pageSize: 1
+    expected:
+      code: 200
+      msg: "查询成功"
+
+  # 【边界值】pageSize=0（页大小下界之下的空页，实测返回rows=[]且total正常）
+  - name: 角色列表-边界-每页0条空页
+    request:
+      pageNum: 1
+      pageSize: 0
+    expected:
+      code: 200
+      msg: "查询成功"
+
+  # 【边界值】pageNum=0（实测被当作第1页处理，不报错）
+  - name: 角色列表-边界-pageNum为0按第1页处理
+    request:
+      pageNum: 0
+      pageSize: 10
+    expected:
+      code: 200
+      msg: "查询成功"
+
+  # 【缺陷探测】pageNum超界时分页失效、全量返回
+  # 实测（2026-12-29）：pageNum=9999 正常应返回空页，实际分页被忽略返回全部记录，
+  # 大表场景是性能与数据量泄露风险。断言"全量返回"记录缺陷现状，
+  # 后端修复返回空页时本用例会失败，提醒更新为反向断言
+  - name: 角色列表-探测-pageNum超界分页失效全量返回（已知缺陷）
+    request:
+      pageNum: 9999
+      pageSize: 10
+    expected:
+      code: 200
+      msg: "查询成功"
+      expect_all_rows: true

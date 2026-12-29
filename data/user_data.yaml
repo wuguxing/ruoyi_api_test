@@ -1,4 +1,16 @@
+# ============================================================
+# 用户管理模块用例数据（供 testcases/test_user.py 使用）
+# 设计方法覆盖：等价类（有效1 / 无效3）+ 边界值6（账号30/31、昵称31、手机10/12、pageSize 1/0、
+#              pageNum 0）+ 异常/安全探测4 + 分页探测1 + 链路反向5，共26条 + XSS专属方法1
+# 数据类型：String(userName≤30+@Xss / email@Email≤50 / phone≤11 / password无注解 /
+#          sex·status字符枚举) + Long(userId/deptId) + 数组(roleIds[]/postIds[]) +
+#          分页响应(total+rows顶层)
+# 占位符约定：userId=0 运行时注入链式ID；expected.chain=true 才写上下文；
+#            其他正向用例（边界/探测）断言后自删除
+# ============================================================
 add_user_cases:
+  # 链路主用户：chain:true 才会把 userId 写入上下文供后续改密/删除用例使用
+  # （新增接口还有其他正向用例——边界/探测——也会创建成功，但不得覆盖链式上下文）
   - name: 新增用户-正向正常场景
     request:
       userName: "test001"
@@ -14,7 +26,167 @@ add_user_cases:
     expected:
       code: 200
       msg: "操作成功"
-  
+      chain: true
+
+  # 【边界值】账号长度上限（@Size(max=30)，有效边界值=30）
+  - name: 新增用户-边界-账号30字符正好上限
+    request:
+      userName: "testuser30aaaaaaaaaaaaaaaaaaaa"   # 10+20=30字符，上限值，应创建成功
+      nickName: "边界用户30"
+      password: "123456"
+      email: "test30@123.com"
+      phonenumber: "13800138001"
+      sex: "1"
+      status: "0"
+      deptId: 2
+      roleIds: [2]
+      postIds: []
+    expected:
+      code: 200
+      msg: "操作成功"
+
+  # 【边界值】账号长度 31（无效边界值，+1溢出）
+  - name: 新增用户-边界-账号31字符超上限
+    request:
+      userName: "testuser31aaaaaaaaaaaaaaaaaaaaa"   # 10+21=31字符
+      nickName: "边界用户31"
+      password: "123456"
+      email: "test31@123.com"
+      phonenumber: "13800138004"
+      sex: "1"
+      status: "0"
+      deptId: 2
+      roleIds: [2]
+      postIds: []
+    expected:
+      code: 500
+      msg: "用户账号长度不能超过30个字符"
+
+  # 【等价类】账号唯一性（无效类：已存在的账号名）
+  - name: 新增用户-反向-账号已存在（admin）
+    request:
+      userName: "admin"
+      nickName: "重复账号"
+      password: "123456"
+      email: "testdup@123.com"
+      phonenumber: "13800138005"
+      sex: "1"
+      status: "0"
+      deptId: 2
+      roleIds: [2]
+      postIds: []
+    expected:
+      code: 500
+      msg: "新增用户'admin'失败，登录账号已存在"
+
+  # 【等价类】邮箱格式（无效类：非法格式，@Email 校验）
+  - name: 新增用户-反向-邮箱格式非法
+    request:
+      userName: "testbademail"
+      nickName: "邮箱非法"
+      password: "123456"
+      email: "test@@invalid"
+      phonenumber: "13800138006"
+      sex: "1"
+      status: "0"
+      deptId: 2
+      roleIds: [2]
+      postIds: []
+    expected:
+      code: 500
+      msg: "邮箱格式不正确"
+
+  # 【边界值】手机号 12 位（无效边界，超 @Size(max=11) 上限）
+  - name: 新增用户-反向-手机号12位超上限
+    request:
+      userName: "testphone12"
+      nickName: "手机超长"
+      password: "123456"
+      email: "testphone12@123.com"
+      phonenumber: "138001380012"   # 12位
+      sex: "1"
+      status: "0"
+      deptId: 2
+      roleIds: [2]
+      postIds: []
+    expected:
+      code: 500
+      msg: "手机号码长度不能超过11个字符"
+
+  # 【边界值】昵称 31 字符（无效边界，超 @Size(max=30)）
+  - name: 新增用户-反向-昵称31字符超上限
+    request:
+      userName: "testnick31"
+      nickName: "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"   # 31字符
+      password: "123456"
+      email: "testnick31@123.com"
+      phonenumber: "13800138007"
+      sex: "1"
+      status: "0"
+      deptId: 2
+      roleIds: [2]
+      postIds: []
+    expected:
+      code: 500
+      msg: "用户昵称长度不能超过30个字符"
+
+  # 【缺陷探测】手机号 10 位也能创建成功
+  # 后端 @Size(max=11) 只校验长度上限，无格式/固定位数校验（实测确认）
+  # 断言200记录缺陷现状——后端补充校验返回500时本用例会失败，提醒更新断言
+  - name: 新增用户-探测-手机号10位也能创建成功（已知缺陷）
+    request:
+      userName: "testphone10"
+      nickName: "手机10位"
+      password: "123456"
+      email: "testphone10@123.com"
+      phonenumber: "1380013800"   # 10位
+      sex: "1"
+      status: "0"
+      deptId: 2
+      roleIds: [2]
+      postIds: []
+    expected:
+      code: 200
+      msg: "操作成功"
+
+  # 【缺陷探测】弱密码 4 位也能创建成功
+  # SysUser.password 无任何长度/复杂度校验注解，Controller 也不查（实测确认）
+  # 断言200记录缺陷现状——后端补充校验时本用例会失败，提醒更新断言
+  - name: 新增用户-探测-弱密码4位也能创建成功（已知缺陷）
+    request:
+      userName: "testweakpwd"
+      nickName: "弱密码"
+      password: "1234"
+      email: "testweak@123.com"
+      phonenumber: "13800138002"
+      sex: "1"
+      status: "0"
+      deptId: 2
+      roleIds: [2]
+      postIds: []
+    expected:
+      code: 200
+      msg: "操作成功"
+
+  # 【缺陷探测】非法性别枚举值也能落库
+  # sex 字典只有0/1两种取值，后端无枚举校验，"9"直接落库（实测确认）
+  - name: 新增用户-探测-非法性别值9也能落库（已知缺陷）
+    request:
+      userName: "testsex9"
+      nickName: "性别非法"
+      password: "123456"
+      email: "testsex9@123.com"
+      phonenumber: "13800138003"
+      sex: "9"
+      status: "0"
+      deptId: 2
+      roleIds: [2]
+      postIds: []
+    expected:
+      code: 200
+      msg: "操作成功"
+
+
   - name: 新增用户-反向异常场景-用户账号为空
     request:
       userName: ""
@@ -40,6 +212,46 @@ list_user_cases:
     expected:
         code: 200
         msg: "查询成功"
+
+  # 【边界值】pageSize=1（页大小下界，只返回1条）
+  - name: 用户列表-边界-每页1条
+    request:
+      pageNum: 1
+      pageSize: 1
+    expected:
+        code: 200
+        msg: "查询成功"
+
+  # 【边界值】pageSize=0（页大小下界之下的空页，实测返回rows=[]且total正常）
+  - name: 用户列表-边界-每页0条空页
+    request:
+      pageNum: 1
+      pageSize: 0
+    expected:
+        code: 200
+        msg: "查询成功"
+
+  # 【边界值】pageNum=0（实测被当作第1页处理，不报错）
+  - name: 用户列表-边界-pageNum为0按第1页处理
+    request:
+      pageNum: 0
+      pageSize: 10
+    expected:
+        code: 200
+        msg: "查询成功"
+
+  # 【缺陷探测】pageNum超界时分页失效、全量返回
+  # 实测（2026-12-29）：pageNum=9999 正常应返回空页，实际分页被忽略返回全部记录，
+  # 大表场景是性能与数据量泄露风险。断言"全量返回"记录缺陷现状，
+  # 后端修复返回空页时本用例会失败，提醒更新为反向断言
+  - name: 用户列表-探测-pageNum超界分页失效全量返回（已知缺陷）
+    request:
+      pageNum: 9999
+      pageSize: 10
+    expected:
+        code: 200
+        msg: "查询成功"
+        expect_all_rows: true
 
 change_user_cases:
   - name: 修改用户-正向正常场景

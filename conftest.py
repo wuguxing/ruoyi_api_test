@@ -36,6 +36,22 @@ def log_case_name(request):
     yield
 
 
+@pytest.fixture(scope="session", autouse=True)
+def env_contract():
+    """环境契约校验：接口自动化依赖"测试环境关闭验证码"这一约定（企业主流做法）。
+
+    会话开始先探测验证码开关，未关闭立即失败并给出修复指引——
+    避免67条用例全部连环报"登录失败"，却查不到根因是环境变了。
+    """
+    req = HttpRequest(config["base"]["base_url"])
+    res = req.get("/captchaImage")
+    if res.get("captchaEnabled"):
+        pytest.fail(
+            "环境契约不满足：测试环境验证码未关闭。请在后台【系统管理-参数设置】将"
+            "'账号自助-验证码开关'(sys.account.captchaEnabled)改为false并清缓存，"
+            "或重启后端。CI环境的关闭动作见 .github/workflows/ci.yml 初始化步骤")
+
+
 @pytest.fixture(scope="session")
 def get_token():
     """会话级登录：token写入请求头后全程复用，登录用例不要调用此fixture"""

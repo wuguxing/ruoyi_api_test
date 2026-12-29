@@ -1,14 +1,39 @@
 """
 testcases/test_user.py —— 用户管理模块（链式模式）
-新增→列表→详情→修改→改密→删除 共用 test_context 上下文，需顺序执行。
-YAML占位符约定：userId=0 运行时注入链式用户ID；非0为用例自带目标（反向用例）。
-含已知缺陷探测用例：resetPwd 未校验空密码（详见该用例数据注释）。
+
+【业务逻辑】
+接口链路（依赖文件内执行顺序）：
+  新增 → 列表(查userId入上下文) → 详情(回显核对) → 修改 → 重置密码 → 删除(链路终点)
+关键校验点：
+- 新增/修改：响应层字段核对 + 数据层直查 sys_user 落库（双保险断言）
+- 重置密码：DB哈希前后比对 + BCrypt格式($2开头) + 新密码可登录/旧密码失效 三重闭环
+- 删除：软删标记 del_flag=2 + sys_user_role 关联表同步清理
+上下文约定：
+- request.userId=0 为占位符，运行时注入链式ID；非0为反向用例自带固定目标
+- expected.chain=true 才写入上下文；其他正向用例（边界/探测）断言后自删除，
+  保证固定命名可重复执行（唯一性校验过滤del_flag，软删记录不占名）
+
+【用例设计方法】共26条数据 + 1个专属方法（数据见 data/user_data.yaml）
+- 等价类划分：有效类=完整合法字段新增；无效类=账号为空、账号重复(admin)、邮箱格式非法
+- 边界值分析：账号30字符(上限有效)/31字符(溢出无效)；昵称31字符溢出；
+  手机号10位/12位(@Size(max=11)只限上限)；列表 pageSize=1/0(空页)、pageNum=0(按第1页)/9999(探测)
+- 异常/安全：XSS脚本字符（test_add_user_xss_strip 专属方法——XssFilter剥离标签后落库，
+  不适配数据驱动路径）
+- 缺陷探测（断言"现状"，后端修复返回500/空页时用例会失败提醒更新断言）：
+  弱密码4位可创建、手机号10位可创建、非法sex=9可落库、
+  pageNum超界分页失效全量返回、resetPwd未校验空密码
+
+【数据类型】
+- String：userName(@Size≤30+@Xss)、nickName(≤30)、email(@Email,≤50)、
+  phonenumber(@Size≤11)、password(无任何校验注解！)、sex/status(字符枚举"0"/"1"，后端无枚举校验)
+- Long：userId/deptId；数组：roleIds[]/postIds[](落库为sys_user_role/sys_user_post关联表)
+- 分页响应：total(int)+rows(list)位于顶层
 """
 
 import pytest
 import allure
 
-from common.assert_util import assert_response_code_msg, get_rows
+from common.assert_util import assert_response_code_msg, get_rows, assert_page_rows
 from utils.yaml_util import YamlUtil
 
 # 读取测试数据
@@ -31,15 +56,21 @@ class TestUser:
         assert_response_code_msg(res, case["expected"])
 
         if case["expected"]["code"] == 200:
-            # 按用户名查列表拿到userId，存入上下文供后续用例使用
+            # 按用户名查列表拿到userId；仅 chain:true 的用例写入上下文——
+            # 其他正向用例（边界/探测）也会创建成功，不能覆盖链式ID
             username = case["request"]["userName"]
             list_res = get_token.get("/system/user/list", params={"userName": username})
             rows = get_rows(list_res)
             target_user = next((u for u in rows if u.get("userName") == username), None)
             assert target_user is not None, f"新增用户【{username}】列表查不到"
 
-            test_context["add_user_id"] = target_user.get("userId")
-            test_context["add_username"] = username
+            if case["expected"].get("chain"):
+                test_context["add_user_id"] = target_user.get("userId")
+                test_context["add_username"] = username
+            else:
+                # 非链式正向用例（边界/探测）自清理：断言完成后删除本次创建的用户，
+                # 保证固定命名的用例可重复执行（唯一性校验会忽略软删记录）
+                get_token.delete(f"/system/user/{target_user.get('userId')}")
 
             # 响应层校验：查详情核对入库字段
             check_add = get_token.get(f"/system/user/{target_user.get('userId')}")
@@ -76,14 +107,16 @@ class TestUser:
 
             assert total is not None, "返回数据缺少total字段"
             assert isinstance(rows, list), "rows格式错误，不是列表"
-            assert len(rows) <= case["request"]["pageSize"], "返回条数超过页大小"
+            # 分页条数断言（含边界页/探测场景），公式见 assert_util
+            assert_page_rows(rows, res, case["request"],
+                             expect_all_rows=case["expected"].get("expect_all_rows", False))
 
     # ========== 3. 查询用户详情接口 ==========
     @allure.story("查询用户详情")
     @allure.title("{case[name]}")
     @pytest.mark.parametrize("case", getUser_user_data)
     def test_getUser_user(self, get_token, case, test_context):
-        # 占位符约定：userId=0 用链式用户，非0用用例自带ID
+        # userId=0：占位符，运行时注入链式ID（约定见模块docstring）
         use_chain = case["request"]["userId"] == 0
         if use_chain:
             chain_user_id = test_context.get("add_user_id")
@@ -144,7 +177,7 @@ class TestUser:
     @allure.title("{case[name]}")
     @pytest.mark.parametrize("case", resetPwd_user_data)
     def test_resetPwd_user(self, get_token, case, test_context, db):
-        # 占位符约定：userId=0 用链式用户，非0用用例自带ID
+        # userId=0：占位符，运行时注入链式ID（约定见模块docstring）
         use_chain = case["request"]["userId"] == 0
         if use_chain:
             user_id = test_context.get("add_user_id")
@@ -217,3 +250,30 @@ class TestUser:
             # 数据层：角色关联表 sys_user_role 应同步清理
             links = db.query_all("SELECT role_id FROM sys_user_role WHERE user_id=%s", (user_id,))
             assert len(links) == 0, f"用户删除后角色关联未清理，剩余{len(links)}条：{links}"
+
+    # ========== 7. XSS 探测（专属方法：过滤器会改写用户名，不适配数据驱动的正向断言路径） ==========
+    @allure.story("XSS防护探测")
+    @allure.title("账号含脚本字符：XssFilter剥离标签后创建成功")
+    def test_add_user_xss_strip(self, get_token, db):
+        """纵深防御验证：全局 XssFilter（application.yml xss.enabled=true）在过滤器层
+        剥离请求体中的 HTML 标签，请求到不了 @Xss 注解校验——标签被静默剥离、
+        残余文本直接落库（实测：<script>alert(1)</script> 落库为 alert(1)）。
+        断言记录该行为：防线生效（脚本不可注入），但 @Xss 注解形同虚设。
+        """
+        res = get_token.post("/system/user", json={
+            "userName": "<script>alert(1)</script>",
+            "nickName": "xss探测", "password": "123456",
+            "email": "testxss@123.com", "phonenumber": "13800138008",
+            "sex": "1", "status": "0", "deptId": 2, "roleIds": [2], "postIds": [],
+        })
+        assert res.get("code") == 200, f"期望200（过滤器剥离后创建成功），实际：{res}"
+
+        # 数据层铁证：库中 userName 是剥离标签后的残余文本，且只匹配本次新建（未软删）的记录
+        row = db.query_one(
+            "SELECT user_id, user_name FROM sys_user "
+            "WHERE user_name=%s AND del_flag='0'", ("alert(1)",))
+        assert row is not None, "剥离标签后的残余文本用户未落库"
+        assert row["user_name"] == "alert(1)", f"标签未被剥离：{row['user_name']}"
+
+        # 自清理：软删本次创建的用户，物理清除走 cleanup_user_test_data.sql
+        get_token.delete(f"/system/user/{row['user_id']}")

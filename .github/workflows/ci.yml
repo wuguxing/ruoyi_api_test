@@ -1,0 +1,124 @@
+# 接口自动化测试 CI 流水线
+# 流程：拉取双仓库 → MySQL/Redis 服务容器 → 建库导数据+关验证码 → Maven 打包后端
+#      → 启动后端等就绪 → 生成框架配置 → 冒烟(-m smoke) → 全量回归 → Allure 报告制品
+# 说明：
+# - 后端来自 wuguxing/RuoYi-Vue 的 springboot2 分支（与本地运行版本一致），端口 8081
+# - 验证码在"初始化数据库"步骤关闭，与 conftest.py 的环境契约校验对应
+# - 报告在 Actions 运行页的 Artifacts 下载 allure-report 后本地打开（index.html）
+name: api-test-ci
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:   # 允许手动触发（Actions 页面按钮）
+
+jobs:
+  api-test:
+    runs-on: ubuntu-latest
+    env:
+      BACKEND_PORT: 8081   # 与后端 application.yml 的 server.port 保持一致
+
+    # 服务容器：CI 环境的 MySQL 与 Redis，随 job 创建、随 job 销毁
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: 123456
+          MYSQL_DATABASE: ruoyi
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -p123456"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+
+    steps:
+      - name: 拉取测试框架（本仓库）
+        uses: actions/checkout@v4
+
+      - name: 拉取后端（wuguxing/RuoYi-Vue @ springboot2）
+        uses: actions/checkout@v4
+        with:
+          repository: wuguxing/RuoYi-Vue
+          ref: springboot2
+          path: backend
+
+      - name: 初始化数据库（建表 + 基础数据 + 关闭验证码）
+        run: |
+          mysql -h 127.0.0.1 -uroot -p123456 --default-character-set=utf8mb4 ruoyi < backend/sql/ry_20260417.sql
+          mysql -h 127.0.0.1 -uroot -p123456 --default-character-set=utf8mb4 ruoyi < backend/sql/quartz.sql
+          mysql -h 127.0.0.1 -uroot -p123456 -e "UPDATE ruoyi.sys_config SET config_value='false' WHERE config_key='sys.account.captchaEnabled';"
+
+      - name: 安装 JDK 8 并打包后端（跳过后端自带测试）
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+          cache: maven
+      - name: Maven 打包
+        run: mvn -f backend/pom.xml package -DskipTests -q
+
+      - name: 启动后端并等待就绪（轮询 /captchaImage，最多3分钟）
+        run: |
+          nohup java -jar backend/ruoyi-admin/target/*.jar > backend.log 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -sf http://127.0.0.1:${BACKEND_PORT}/captchaImage > /dev/null; then
+              echo "后端已就绪（第${i}次探测）"; break
+            fi
+            if [ $i -eq 90 ]; then
+              echo "后端启动超时，最近100行日志："; tail -100 backend.log; exit 1
+            fi
+            sleep 2
+          done
+
+      - name: 生成测试框架环境配置（config.yaml 不入库，CI 现场生成）
+        run: |
+          cat > config/config.yaml <<EOF
+          base:
+            base_url: "http://127.0.0.1:${BACKEND_PORT}"
+            username: "admin"
+            password: "admin123"
+          database:
+            host: "127.0.0.1"
+            port: 3306
+            user: "root"
+            password: "123456"
+            database: "ruoyi"
+            charset: "utf8mb4"
+          EOF
+
+      - name: 安装 Python 依赖
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+
+      - name: 冒烟测试（-m smoke：登录模块 + 认证边界，失败即止）
+        run: python -m pytest -m smoke
+
+      - name: 全量回归（allure 数据已由 --clean-alluredir 重置）
+        run: python -m pytest
+
+      - name: 生成 Allure 报告
+        run: |
+          curl -sL https://github.com/allure-framework/allure2/releases/download/2.29.0/allure-2.29.0.tgz -o allure.tgz
+          tar -xzf allure.tgz
+          ./allure-2.29.0/bin/allure generate report/allure_results -o report/allure-report --clean
+
+      - name: 上传 Allure 报告制品
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-report
+          path: report/allure-report
+
+      - name: 失败时上传后端启动日志（排查用）
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-log
+          path: backend.log
