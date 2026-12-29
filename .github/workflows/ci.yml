@@ -17,6 +17,14 @@ jobs:
     runs-on: ubuntu-latest
     env:
       BACKEND_PORT: 8081   # 与后端 application.yml 的 server.port 保持一致
+    # Pages 发布所需的仓库权限（deploy-pages 动作用 id-token 做身份验证）
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}   # 运行页会显示报告链接
 
     # 服务容器：CI 环境的 MySQL 与 Redis，随 job 创建、随 job 销毁
     services:
@@ -110,11 +118,20 @@ jobs:
           tar -xzf allure.tgz
           ./allure-2.29.0/bin/allure generate report/allure_results -o report/allure-report --clean
 
-      - name: 上传 Allure 报告制品
+      - name: 上传 Allure 报告制品（备份，Actions页可下载）
         uses: actions/upload-artifact@v4
         with:
           name: allure-report
           path: report/allure-report
+
+      - name: 打包报告为 Pages 站点
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: report/allure-report
+
+      - name: 发布报告到 GitHub Pages（获得永久访问链接）
+        id: deployment
+        uses: actions/deploy-pages@v4
 
       - name: 失败时上传后端启动日志（排查用）
         if: failure()
